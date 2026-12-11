@@ -1,0 +1,64 @@
+name: Build Yasin Studio Windows Installer
+
+on:
+  push:
+    paths:
+      - "YasinStudio_Windows_DevBuild_v1.4.zip"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: YasinStudio/package.json
+
+      - name: Extract Yasin Studio source
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "YasinStudio_Windows_DevBuild_v1.4.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
+          if (!(Test-Path "YasinStudio/package.json")) { throw "YasinStudio/package.json not found inside uploaded ZIP." }
+
+      - name: Download and bundle FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$env:TEMP/ffmpeg.zip"
+          Expand-Archive -LiteralPath "$env:TEMP/ffmpeg.zip" -DestinationPath "$env:TEMP/ffmpeg-extract" -Force
+          $ffmpeg = Get-ChildItem "$env:TEMP/ffmpeg-extract" -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+          if (!$ffmpeg) { throw "ffmpeg.exe was not found in downloaded archive." }
+          New-Item -ItemType Directory -Force -Path "YasinStudio/assets/ffmpeg" | Out-Null
+          Copy-Item $ffmpeg.FullName "YasinStudio/assets/ffmpeg/ffmpeg.exe" -Force
+
+      - name: Configure bundled FFmpeg resource
+        shell: pwsh
+        run: |
+          $package = Get-Content "YasinStudio/package.json" -Raw | ConvertFrom-Json
+          $package.build | Add-Member -NotePropertyName extraResources -NotePropertyValue @(@{ from = "assets/ffmpeg/ffmpeg.exe"; to = "ffmpeg/ffmpeg.exe" }) -Force
+          $package | ConvertTo-Json -Depth 30 | Set-Content "YasinStudio/package.json" -Encoding utf8
+
+      - name: Install dependencies
+        working-directory: YasinStudio
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows Setup.exe
+        working-directory: YasinStudio
+        run: npm run dist
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yasin-Studio-Windows-Setup
+          path: YasinStudio/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
