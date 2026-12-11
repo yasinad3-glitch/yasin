@@ -28,15 +28,43 @@ jobs:
           Expand-Archive -LiteralPath "YasinStudio_Windows_DevBuild_v1.4.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           if (!(Test-Path "YasinStudio/package.json")) { throw "YasinStudio/package.json not found inside uploaded ZIP." }
 
-      - name: Download and bundle FFmpeg
+      - name: Find or download FFmpeg
         shell: pwsh
         run: |
-          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$env:TEMP/ffmpeg.zip"
-          Expand-Archive -LiteralPath "$env:TEMP/ffmpeg.zip" -DestinationPath "$env:TEMP/ffmpeg-extract" -Force
-          $ffmpeg = Get-ChildItem "$env:TEMP/ffmpeg-extract" -Filter ffmpeg.exe -Recurse | Select-Object -First 1
-          if (!$ffmpeg) { throw "ffmpeg.exe was not found in downloaded archive." }
+          $ffmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if ($ffmpeg) {
+            $ffmpegPath = $ffmpeg.Source
+          } else {
+            $archive = "$env:TEMP/ffmpeg.zip"
+            $downloaded = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              try {
+                Write-Host "Downloading FFmpeg (attempt $attempt of 5)..."
+                Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $archive -TimeoutSec 120
+                $downloaded = $true
+                break
+              } catch {
+                Write-Warning "FFmpeg mirror unavailable: $($_.Exception.Message)"
+                if ($attempt -lt 5) { Start-Sleep -Seconds 15 }
+              }
+            }
+            if ($downloaded) {
+              $extract = "$env:TEMP/ffmpeg-extract"
+              Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+              $found = Get-ChildItem $extract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+              if ($found) { $ffmpegPath = $found.FullName }
+            }
+            if (!$ffmpegPath) {
+              Write-Host "Primary mirror unavailable; trying Chocolatey fallback..."
+              choco install ffmpeg -y --no-progress
+              $ffmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+              if ($ffmpeg) { $ffmpegPath = $ffmpeg.Source }
+            }
+          }
+          if (!$ffmpegPath -or !(Test-Path $ffmpegPath)) { throw "FFmpeg could not be located or downloaded." }
           New-Item -ItemType Directory -Force -Path "YasinStudio/assets/ffmpeg" | Out-Null
-          Copy-Item $ffmpeg.FullName "YasinStudio/assets/ffmpeg/ffmpeg.exe" -Force
+          Copy-Item $ffmpegPath "YasinStudio/assets/ffmpeg/ffmpeg.exe" -Force
+          & "YasinStudio/assets/ffmpeg/ffmpeg.exe" -version | Select-Object -First 1
 
       - name: Configure bundled FFmpeg resource
         shell: pwsh
@@ -48,6 +76,10 @@ jobs:
       - name: Install dependencies
         working-directory: YasinStudio
         run: npm install --no-audit --no-fund
+
+      - name: Check source syntax
+        working-directory: YasinStudio
+        run: npm run check
 
       - name: Build Windows Setup.exe
         working-directory: YasinStudio
