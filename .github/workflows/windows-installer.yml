@@ -5,6 +5,7 @@ on:
     paths:
       - "YasinStudio_Windows_DevBuild_v1.4.zip"
       - ".github/workflows/windows-installer.yml"
+      - "patches/apply-fixes.js"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +28,7 @@ jobs:
         run: |
           Expand-Archive -LiteralPath "YasinStudio_Windows_DevBuild_v1.4.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           if (!(Test-Path "YasinStudio/package.json")) { throw "YasinStudio/package.json not found inside uploaded ZIP." }
+          node patches/apply-fixes.js
 
       - name: Find or download FFmpeg
         shell: pwsh
