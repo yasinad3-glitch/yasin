@@ -28,6 +28,8 @@ jobs:
         run: |
           Expand-Archive -LiteralPath "YasinStudio_Windows_DevBuild_v1.4.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           if (!(Test-Path "YasinStudio/package.json")) { throw "YasinStudio/package.json not found inside uploaded ZIP." }
+          New-Item -ItemType Directory -Force -Path "YasinStudio/assets" | Out-Null
+          Copy-Item "branding/yasin-studio-logo.png" "YasinStudio/assets/yasin-studio-logo.png" -Force
           node patches/apply-fixes.js
 
       - name: Find or download FFmpeg
